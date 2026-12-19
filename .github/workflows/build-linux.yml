@@ -1,0 +1,89 @@
+name: Build Linux x64
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version to build"
+        required: false
+        default: "0.1.17"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build_linux_x64:
+    name: Build Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: false
+
+      - name: Install dependencies
+        run: vp install --filter=t3... --filter=@t3tools/web... --filter=@t3tools/scripts...
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Align package versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ inputs.version || '0.1.17' }}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          node scripts/update-release-package-versions.ts "$VERSION"
+
+      - name: Build resource monitor
+        run: cargo build --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-unknown-linux-gnu
+
+      - name: Build server and web client
+        env:
+          T3CODE_TELEMETRY_CHANNEL: dev
+        run: vp run --filter t3 build
+
+      - name: Build CLI single-executable
+        env:
+          T3CODE_TELEMETRY_CHANNEL: dev
+        run: node apps/server/scripts/cli.ts build-exe --verbose
+
+      - name: Install patchelf and libatomic1
+        run: command -v patchelf >/dev/null && ldconfig -p | grep -q libatomic.so.1 || { sudo apt-get update && sudo apt-get install -y patchelf libatomic1; }
+
+      - name: Stage resource monitor and build archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cli-resource-monitor/linux-x64"
+          cp "native/resource-monitor/target/x86_64-unknown-linux-gnu/release/t3-resource-monitor" \
+            "$RUNNER_TEMP/cli-resource-monitor/linux-x64/t3-resource-monitor"
+          node scripts/build-cli-archive.ts \
+            --platform linux \
+            --arch x64 \
+            --version "$VERSION" \
+            --resource-monitor-dir "$RUNNER_TEMP/cli-resource-monitor" \
+            --output-dir release-cli
+          node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$VERSION"
+
+      - name: Upload Linux x64 CLI archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: t3-linux-x64
+          path: release-cli/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7

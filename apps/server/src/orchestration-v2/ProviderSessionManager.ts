@@ -98,6 +98,7 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 
 const DEFAULT_IDLE_TIMEOUT_MS = 2 * 60 * 1000;
+const ANTIGRAVITY_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 // A runtime that cannot restore its session comes back as a summary of the thread, so it stays longer.
 const NO_RESUME_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_IDLE_PIN_MS = 4 * 60 * 60 * 1000;
@@ -740,7 +741,12 @@ export const layerWithOptions = (
           runtime.providerSession.capabilities.turns.supportsNativeResume === true;
         const timeout = Math.max(
           1,
-          override ?? (canResume ? DEFAULT_IDLE_TIMEOUT_MS : NO_RESUME_IDLE_TIMEOUT_MS),
+          override ??
+            (runtime.driver === "antigravity"
+              ? ANTIGRAVITY_IDLE_TIMEOUT_MS
+              : canResume
+                ? DEFAULT_IDLE_TIMEOUT_MS
+                : NO_RESUME_IDLE_TIMEOUT_MS),
         );
         const startedAt =
           override === undefined && canResume ? yield* Clock.currentTimeMillis : undefined;

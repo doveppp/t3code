@@ -16,6 +16,13 @@ type EditorDefinition = {
 
 export const EDITORS = [
   {
+    id: "winc",
+    label: "Winc",
+    commands: ["winc"],
+    launchStyle: "direct-path",
+    remoteScheme: "winc-ssh",
+  },
+  {
     id: "cursor",
     label: "Cursor",
     commands: ["cursor"],
@@ -236,6 +243,15 @@ export const buildRemoteOpenUrl = (input: {
         ? encodedHost
         : `${encodeURIComponent(input.username)}@${encodedHost}`;
     return `${scheme}://ssh/${zedDestination}${encodedZedPath}`;
+  }
+  if (input.editor === "winc") {
+    const encodedWincPath = rootedPath.split("/").map(encodeURIComponent).join("/");
+    const wincDestination =
+      input.username === undefined
+        ? encodedHost
+        : `${encodeURIComponent(input.username)}@${encodedHost}`;
+    const suffix = input.isFile ? ":1:1" : "";
+    return `${scheme}://${wincDestination}${encodedWincPath}${suffix}`;
   }
   const encodedPath = rootedPath.split("/").map(encodeURIComponent).join("/");
   const plainDestination =

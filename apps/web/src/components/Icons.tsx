@@ -140,6 +140,12 @@ export const JiraIcon: Icon = (props) => (
   </svg>
 );
 
+export const WincIcon: Icon = (props) => (
+  <svg {...props} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M3.5 5h3.1l2.55 9.6L11.7 5h2.6l2.55 9.6L19.4 5h3.1l-4.2 14h-2.8L13 10.1 10.5 19H7.7L3.5 5Z" />
+  </svg>
+);
+
 export const CursorIcon: Icon = ({ className, ...props }) => (
   <svg
     {...props}
