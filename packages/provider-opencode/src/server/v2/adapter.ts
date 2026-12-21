@@ -83,7 +83,11 @@ import {
 } from "@t3tools/shared/toolOutput";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { modelSelectionsEqual, trimMessageText } from "@t3tools/shared/model";
+import {
+  getModelSelectionStringOptionValue,
+  modelSelectionsEqual,
+  trimMessageText,
+} from "@t3tools/shared/model";
 import { causeErrorTag } from "@t3tools/shared/observability";
 
 import {
@@ -755,8 +759,16 @@ const sameModel = (left: ModelRef, right: ModelRef | undefined) =>
   left.id === right?.id &&
   (left.variant ?? "default") === (right?.variant ?? "default");
 
+const selectedAgentFor = (
+  modelSelection: ModelSelection,
+  interactionMode: ProviderAdapter.ProviderAdapterTurnInput["runtimePolicy"]["interactionMode"],
+) =>
+  interactionMode === "plan"
+    ? "plan"
+    : getModelSelectionStringOptionValue(modelSelection, "agent")?.trim() || "build";
+
 const agentFor = (input: ProviderAdapter.ProviderAdapterTurnInput) =>
-  input.runtimePolicy.interactionMode === "plan" ? "plan" : "build";
+  selectedAgentFor(input.modelSelection, input.runtimePolicy.interactionMode);
 
 const commandOf = (text: string) => {
   const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim());
@@ -5441,7 +5453,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           const directory = threadInput.runtimePolicy.cwd ?? host.paths.cwd;
           const policy = threadInput.runtimePolicy;
           const permissions = yield* rulesFor(
-            { directory, agent: "build", grants: [] },
+            {
+              directory,
+              agent: selectedAgentFor(threadInput.modelSelection, policy.interactionMode),
+              grants: [],
+            },
             policy,
             threadInput.threadId,
           );

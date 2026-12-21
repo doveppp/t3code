@@ -1,8 +1,9 @@
 import type { OpenCodeClient } from "@opencode/client/effect";
 import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
 
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
-import { openCodePrice, type OpenCode2Model } from "./status.ts";
+import { openCodePrice, type OpenCode2Agent, type OpenCode2Model } from "./status.ts";
 
 // Cold catalogs take seconds; model reads already retry empty catalogs.
 const PROVIDER_NAME_TIMEOUT = "3 seconds";
@@ -16,6 +17,32 @@ const listProviders = (client: OpenCodeClient, directory: string | undefined) =>
     Effect.map((list) => list.data),
   );
 
+const listAgents = (client: OpenCodeClient, directory: string | undefined) =>
+  client.agent.list(locationOf(directory)).pipe(
+    Effect.map((list) => list.data),
+    Effect.repeat({
+      until: (agents) => agents.length > 0,
+      schedule: Schedule.spaced("250 millis"),
+    }),
+    Effect.timeout(PROVIDER_NAME_TIMEOUT),
+    Effect.map((agents) =>
+      agents
+        .filter(
+          (agent) =>
+            !agent.hidden && (agent.mode === "primary" || String(agent.mode) === "all"),
+        )
+        .map(
+          (agent): OpenCode2Agent => ({
+            id: String(agent.id),
+            name: String(agent.name),
+            mode: String(agent.mode),
+            hidden: Boolean(agent.hidden),
+          }),
+        ),
+    ),
+    Effect.orElseSucceed((): ReadonlyArray<OpenCode2Agent> => []),
+  );
+
 const readCatalog = <E>(
   client: OpenCodeClient,
   directory: string | undefined,
@@ -26,10 +53,11 @@ const readCatalog = <E>(
       // Callers bound the read: a busy host can hold it past OpenCode's own activation wait.
       models: client.model.list(locationOf(directory)).pipe(Effect.map((list) => list.data)),
       providers,
+      agents: listAgents(client, directory),
     },
     { concurrency: "unbounded" },
   ).pipe(
-    Effect.map(({ models, providers }) => {
+    Effect.map(({ models, providers, agents }) => {
       const providerNames = new Map(providers.map((provider) => [provider.id, provider.name]));
       return models.map((model) => {
         const providerName = providerNames.get(model.providerID);
@@ -40,6 +68,7 @@ const readCatalog = <E>(
           name: model.name,
           ...(providerName ? { providerName } : {}),
           variants: model.variants.map((variant) => ({ id: variant.id })),
+          ...(agents.length > 0 ? { agents } : {}),
           family: model.family,
           released: model.time.released,
           deprecated: model.status === "deprecated",

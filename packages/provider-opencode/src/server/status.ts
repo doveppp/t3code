@@ -524,10 +524,18 @@ export const makePendingOpenCodeProvider = Effect.fn(
   });
 });
 
+export interface OpenCode2Agent {
+  readonly id: string;
+  readonly name: string;
+  readonly mode: string;
+  readonly hidden?: boolean | undefined;
+}
+
 export interface OpenCode2Model extends OpenCodeRelease {
   readonly name: string;
   readonly providerName?: string;
   readonly variants: ReadonlyArray<{ readonly id: string }>;
+  readonly agents?: ReadonlyArray<OpenCode2Agent>;
 }
 
 // Sub-provider names distinguish overlapping catalog entries.
@@ -550,6 +558,12 @@ const catalogFingerprint = (models: ReadonlyArray<OpenCode2Model>) =>
         model.name,
         model.providerName,
         model.variants.map((variant) => variant.id).toSorted(),
+        (model.agents ?? [])
+          .map(
+            (agent) =>
+              `${agent.id}\u0000${agent.name}\u0000${agent.mode}\u0000${agent.hidden ? "1" : "0"}`,
+          )
+          .toSorted(),
         model.family,
         model.released,
         model.deprecated,
@@ -766,7 +780,7 @@ export const makeOpenCode2CatalogWatch = Effect.fn(
           Effect.tap(() => settleMachine),
           Effect.flatMap((events) =>
             events.pipe(
-              Stream.filter((event) => event.type === "model.updated"),
+              Stream.filter((event) => event.type === "model.updated" || event.type === "agent.updated"),
               Stream.merge(Stream.fromQueue(reads), { haltStrategy: "left" }),
               // OpenCode announces one change as a burst of events.
               Stream.debounce("250 millis"),
@@ -907,12 +921,47 @@ const OPENCODE_2_PRESENTATION = {
   supportedRuntimeModes: ["approval-required", "auto-accept-edits", "auto", "full-access"],
 } as const;
 
+function inferDefaultOpenCode2Agent(
+  agents: ReadonlyArray<OpenCode2Agent>,
+): string | undefined {
+  return agents.find((agent) => agent.id === "build")?.id ?? agents[0]?.id ?? undefined;
+}
+
+function openCode2AgentDescriptors(
+  agents: ReadonlyArray<OpenCode2Agent> | undefined,
+): Array<ProviderOptionDescriptor> {
+  if (!agents || agents.length === 0) return [];
+  const primaryAgents = agents.filter(
+    (agent) => !agent.hidden && (agent.mode === "primary" || agent.mode === "all"),
+  );
+  if (primaryAgents.length === 0) return [];
+  const defaultAgent = inferDefaultOpenCode2Agent(primaryAgents);
+  const options = primaryAgents.map((agent) => {
+    const label = titleCaseSlug(agent.name || agent.id);
+    return defaultAgent === agent.id
+      ? { id: agent.id, label, isDefault: true as const }
+      : { id: agent.id, label };
+  });
+  return [
+    {
+      id: "agent",
+      label: "Agent",
+      type: "select" as const,
+      options,
+      ...(defaultAgent ? { currentValue: defaultAgent } : {}),
+    },
+  ];
+}
+
 function openCode2ModelCapabilities(model: OpenCode2Model): ModelCapabilities {
   return createModelCapabilities({
-    optionDescriptors: openCodeVariantDescriptors(
-      model.providerID,
-      model.variants.map((variant) => variant.id),
-    ),
+    optionDescriptors: [
+      ...openCodeVariantDescriptors(
+        model.providerID,
+        model.variants.map((variant) => variant.id),
+      ),
+      ...openCode2AgentDescriptors(model.agents),
+    ],
   });
 }
 
